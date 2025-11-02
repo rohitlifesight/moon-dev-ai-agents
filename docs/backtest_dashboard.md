@@ -1,89 +1,81 @@
 # Backtest Dashboard
 
-Web dashboard for viewing and organizing RBI agent backtest results.
+Dark-mode command center for running, organising, and monitoring Moon Dev algo agents.
 
 ## What It Does
-- Displays backtest statistics in a sortable table
-- Shows summary stats (total backtests, avg return, max return)
-- Organize backtests into folders
-- Copy file paths for easy access
-- Run new backtests directly from the UI (work in progress, idk if i will build this out as i just run from terminal)
+- Live stats cards summarising strategy performance (returns, drawdown, Sortino, etc.)
+- Backtest explorer with search, filters, custom sort, and quick copy for file paths
+- Multi-select workflow to build curated folders of strategies for follow-up
+- Agent launchpad with one-click copy commands for orchestrator, trading, risk, RBI, and swarm agents
+- Modal runner to trigger new RBI batch backtests directly from the UI with background status toasts
+- Data portal tab with Moon Dev dataset downloads and a browser for local test CSVs
+- Polymarket intelligence tab (sweeps + expiring) and live Binance liquidation radar via WebSocket
+- Theme toggle (🌗) for instant light/dark switching (defaults to dark)
 
 ## Quick Start
 
 ### 1. Generate Backtest Data
-First, run the RBI agent to create backtest results:
+Run the RBI agent to create fresh backtest results:
+
 ```bash
 python src/agents/rbi_agent_pp_multi.py
 ```
 
-This creates: `src/data/rbi_pp_multi/backtest_stats.csv`
+This writes to `src/data/rbi_pp_multi/backtest_stats.csv`.
 
-### 2. Configure CSV Path
-Edit `src/scripts/backtestdashboard.py` line 60:
-```python
-STATS_CSV = Path("YOUR_PATH_TO/backtest_stats.csv")
-```
+### 2. Launch the Dashboard
 
-### 3. Run Dashboard
+All paths resolve automatically relative to the repo. No manual edits required.
+
 ```bash
 python src/scripts/backtestdashboard.py
 ```
 
-### 4. Open Browser
-Navigate to: `http://localhost:8001`
+Open `http://localhost:8001` in your browser.
+
+> Tip: export `BACKTEST_DASHBOARD_*` environment variables if you keep data elsewhere. See **Configuration** below.
 
 ## Features
 
-### Stats Cards
-- Total Backtests
-- Unique Strategies
-- Data Sources Tested
-- Average Return
-- Max Return
-- Average Sortino Ratio
+### Dashboard Tab
+- Stats cards: total tests, unique strategies, data sources, average return/sortino, max return
+- Backtest explorer table: search, sort, filters, checkbox multi-select, quick copy of paths
+- Strategy folders: save selections, copy folder paths, delete folders, auto-save after runs
+- Agent launchpad: copy commands for `main.py`, `trading_agent`, `risk_agent`, `rbi_agent_pp_multi`, `swarm_agent`
+- Environment checklist: inline README-driven guide for setup → live deployment
 
-### Table View
-- Strategy Name (click to copy file path)
-- Return %
-- Buy & Hold %
-- Max Drawdown %
-- Sharpe Ratio
-- Sortino Ratio
-- Expectancy %
-- Number of Trades
-- Data Source
-- Timestamp
+### Data Portal Tab
+- Live Moon Dev API download status (liquidations + open interest) with refresh control
+- Download buttons for ready CSVs
+- Local test dataset browser (auto-reads `src/data/test_data/*.csv`)
 
-### Folder Management
-- Select multiple backtests (Shift-click, Cmd-click)
-- Add to folders for organization
-- Copy all paths from a folder
-- Delete folders
+### Polymarket Tab
+- Sweeps table (aggressive buyers) with quick refresh
+- Expiring markets table (hours until resolution)
 
-### New Backtests (WIP - Work in Progress)
-- Run backtests directly from UI
-- Add strategy ideas in text box
-- Auto-creates folder with results
-- Background processing with status updates
+### Live Liquidations Tab
+- Rolling 1h/4h/12h/24h liquidation volume summary
+- Real-time WebSocket feed from Binance with colour-coded severity
+- Clear button + automatic reconnection on drops
 
 ## Configuration
 
-Edit `backtestdashboard.py` to customize:
+Defaults assume you are inside the repository. Override any location with environment variables:
+
+```bash
+# Optional overrides
+export BACKTEST_DASHBOARD_BASE_DIR=/abs/path/to/rbi_pp_multi
+export BACKTEST_DASHBOARD_STATS=/abs/path/to/backtest_stats.csv
+export BACKTEST_DASHBOARD_FOLDERS=/abs/path/to/user_folders
+export BACKTEST_DASHBOARD_DOWNLOADS=/abs/path/to/downloads
+export BACKTEST_DASHBOARD_TESTDATA=/abs/path/to/test_data
+```
+
+Key thresholds (unchanged):
 
 ```python
-# Line 60: CSV file location
-STATS_CSV = Path("/path/to/backtest_stats.csv")
-
-# Line 64: Templates and static files
-TEMPLATE_BASE_DIR = Path("/path/to/rbi_pp_multi")
-
-# Line 69: Folder storage location
-USER_FOLDERS_DIR = TEMPLATE_BASE_DIR / "user_folders"
-
-# Line 72-73: Return thresholds
-TARGET_RETURN = 50  # Optimization goal
-SAVE_IF_OVER_RETURN = 1.0  # Minimum to save
+TARGET_RETURN = 50          # Optimization goal for RBI agent
+SAVE_IF_OVER_RETURN = 1.0   # Minimum return to save results
 ```
 
 ## Port Settings
@@ -93,27 +85,42 @@ SAVE_IF_OVER_RETURN = 1.0  # Minimum to save
 ## Requirements
 - FastAPI
 - Uvicorn
+- APScheduler
 - Pandas
 - NumPy
 
-All included in main `requirements.txt`
+All already listed in `requirements.txt`.
 
 ## File Structure
+
 ```
 src/data/rbi_pp_multi/
-├── backtest_stats.csv        # Main results CSV
-├── user_folders/              # Organized folders
+├── backtest_stats.csv
+├── downloads/
+├── user_folders/
 ├── templates/
-│   └── index.html             # Dashboard UI
+│   ├── base.html
+│   ├── index.html
+│   ├── data.html
+│   ├── polymarket.html
+│   └── liquidations.html
 └── static/
-    └── style.css              # Styling
+    ├── css/style.css
+    └── js/
+        ├── shared.js
+        ├── dashboard.js
+        ├── data.js
+        ├── polymarket.js
+        └── liquidations.js
 ```
 
 ## Tips
-- **Strategy column**: Hover to see full file path
-- **Multi-select**: Shift-click for range, Cmd-click for individual
-- **Copy paths**: Select rows → "Copy Paths" button
-- **Large returns**: Values ≥1000% display without decimals
+- **Strategy column**: Button copies file path to clipboard
+- **Multi-select**: Use checkboxes or Shift/Cmd-click to bulk add rows
+- **Folders**: Auto-created after each new run; duplicate rows for easy review
+- **Agent launchpad**: Copy button gives you the exact `python` command
+- **Theme toggle**: 🌗 button in header saves preference to `localStorage`
+- **Large returns**: Values ≥ 1000% auto-round to whole numbers
 
 ## Troubleshooting
 
@@ -122,10 +129,10 @@ src/data/rbi_pp_multi/
 - Update browser URL accordingly
 
 **No data showing:**
-- Verify CSV path is correct
-- Run RBI agent first to generate data
-- Check CSV has proper column headers
+- Confirm `src/data/rbi_pp_multi/backtest_stats.csv` exists (or override env var)
+- Run the RBI agent to generate fresh results
+- Ensure CSV has headers `Return %`, `Data`, etc.
 
 **Templates not found:**
-- Verify TEMPLATE_BASE_DIR points to correct location
-- Ensure static/ and templates/ folders exist
+- Delete the auto-generated `templates/` + `static/` folders and rerun (they regenerate automatically)
+- Make sure you are executing `python src/scripts/backtestdashboard.py` from repository root
