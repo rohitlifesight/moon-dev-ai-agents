@@ -37,6 +37,7 @@ from typing import List, Dict, Any
 import pandas as pd
 import numpy as np
 from pathlib import Path
+import os
 import uvicorn
 import shutil
 import subprocess
@@ -59,41 +60,82 @@ import json
 # 🔧 CONFIGURATION - CHANGE THESE PATHS TO MATCH YOUR SETUP!
 # ============================================================================
 
-# 📊 Path to your backtest stats CSV file
-# This CSV is created by rbi_agent_pp_multi.py after running backtests
-# Default: src/data/rbi_pp_multi/backtest_stats.csv
-STATS_CSV = Path("/Users/md/Dropbox/dev/github/moon-dev-ai-agents-for-trading/src/data/rbi_pp_multi/backtest_stats.csv")
+# 📊 Helper to resolve optional environment overrides
+def resolve_path(env_var: str, default: Path) -> Path:
+    """Return a Path from environment variable if set, otherwise the default."""
+    env_val = os.getenv(env_var)
+    if env_val:
+        try:
+            return Path(env_val).expanduser().resolve()
+        except Exception:
+            pass
+    return default
 
-# 📁 Directory for static files (CSS, JS) and templates (HTML)
-# These files are located in: src/data/rbi_pp_multi/static and src/data/rbi_pp_multi/templates
-TEMPLATE_BASE_DIR = Path("/Users/md/Dropbox/dev/github/moon-dev-ai-agents-for-trading/src/data/rbi_pp_multi")
 
-# 🗂️ Directory to store user-created folders
-# Folders allow you to organize and group your backtest results
-USER_FOLDERS_DIR = TEMPLATE_BASE_DIR / "user_folders"
+# Resolve core directories relative to repository structure
+SRC_ROOT = Path(__file__).resolve().parents[1]
+DATA_ROOT = SRC_ROOT / "data"
+TEMPLATE_BASE_DIR = resolve_path(
+    "BACKTEST_DASHBOARD_BASE_DIR",
+    DATA_ROOT / "rbi_pp_multi"
+)
+
+STATS_CSV = resolve_path(
+    "BACKTEST_DASHBOARD_STATS",
+    TEMPLATE_BASE_DIR / "backtest_stats.csv"
+)
+
+USER_FOLDERS_DIR = resolve_path(
+    "BACKTEST_DASHBOARD_FOLDERS",
+    TEMPLATE_BASE_DIR / "user_folders"
+)
 
 # 🎯 Target return percentage (must match rbi_agent_pp_multi.py TARGET_RETURN)
 TARGET_RETURN = 50  # % - Optimization goal
 SAVE_IF_OVER_RETURN = 1.0  # % - Minimum return to save to CSV
 
 # 📊 Data Portal Configuration - Moon Dev
-DATA_DIR = TEMPLATE_BASE_DIR / "downloads"
-DATA_DIR.mkdir(parents=True, exist_ok=True)
+DATA_DIR = resolve_path(
+    "BACKTEST_DASHBOARD_DOWNLOADS",
+    TEMPLATE_BASE_DIR / "downloads"
+)
+
+# 📁 Static and template directories (created if missing)
+STATIC_DIR = TEMPLATE_BASE_DIR / "static"
+TEMPLATES_DIR = TEMPLATE_BASE_DIR / "templates"
+
+for directory in [TEMPLATE_BASE_DIR, USER_FOLDERS_DIR, DATA_DIR, STATIC_DIR, TEMPLATES_DIR]:
+    directory.mkdir(parents=True, exist_ok=True)
 
 # 📊 Test Data Sets Directory - Historical datasets for backtesting
-TEST_DATA_DIR = Path("/Users/md/Dropbox/dev/github/moon-dev-ai-agents-for-trading/src/data/private_data")
+TEST_DATA_DIR = resolve_path(
+    "BACKTEST_DASHBOARD_TESTDATA",
+    DATA_ROOT / "test_data"
+)
+TEST_DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 # TEST MODE for data portal - Set to True for fast testing with sample data
 TEST_MODE = True
 
 # 🎯 Polymarket CSV Paths
-POLYMARKET_SWEEPS_CSV = Path("/Users/md/Dropbox/dev/github/Polymarket-Trading-Bots/data/sweeps_database.csv")
-POLYMARKET_EXPIRING_CSV = Path("/Users/md/Dropbox/dev/github/Polymarket-Trading-Bots/data/expiring_markets.csv")
+POLYMARKET_SWEEPS_CSV = resolve_path(
+    "BACKTEST_DASHBOARD_SWEEPS",
+    DATA_ROOT / "polymarket" / "markets.csv"
+)
+POLYMARKET_EXPIRING_CSV = resolve_path(
+    "BACKTEST_DASHBOARD_EXPIRING",
+    DATA_ROOT / "polymarket" / "predictions.csv"
+)
 
 # 🎯 Liquidation CSV Paths
-LIQUIDATIONS_MINI_CSV = Path("/Users/md/Dropbox/dev/github/Untitled/binance_trades_mini.csv")
-LIQUIDATIONS_BIG_CSV = Path("/Users/md/Dropbox/dev/github/Untitled/binance_trades.csv")
-LIQUIDATIONS_GRAND_CSV = Path("/Users/md/Dropbox/dev/github/Untitled/binance.csv")
+LIQUIDATIONS_DIR = resolve_path(
+    "BACKTEST_DASHBOARD_LIQUIDATIONS_DIR",
+    DATA_ROOT / "liquidations"
+)
+LIQUIDATIONS_DIR.mkdir(parents=True, exist_ok=True)
+LIQUIDATIONS_MINI_CSV = LIQUIDATIONS_DIR / "binance_trades_mini.csv"
+LIQUIDATIONS_BIG_CSV = LIQUIDATIONS_DIR / "binance_trades.csv"
+LIQUIDATIONS_GRAND_CSV = LIQUIDATIONS_DIR / "binance.csv"
 
 # ============================================================================
 # 🚀 FASTAPI APP INITIALIZATION
@@ -121,8 +163,8 @@ data_status = {
 }
 
 # Mount static files and templates
-app.mount("/static", StaticFiles(directory=str(TEMPLATE_BASE_DIR / "static")), name="static")
-templates = Jinja2Templates(directory=str(TEMPLATE_BASE_DIR / "templates"))
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
 
 # 🌙 Moon Dev: Request models for folder operations
@@ -804,6 +846,33 @@ async def refresh_data(background_tasks: BackgroundTasks):
     """Manually trigger data refresh"""
     background_tasks.add_task(fetch_all_data)
     return JSONResponse({"message": "Data refresh initiated"})
+
+
+@app.get("/api/testdata")
+async def list_test_datasets():
+    """List available test datasets for download"""
+    try:
+        if not TEST_DATA_DIR.exists():
+            return JSONResponse({"datasets": []})
+
+        datasets = []
+        for path in sorted(TEST_DATA_DIR.glob("*.csv")):
+            try:
+                stats = path.stat()
+                datasets.append({
+                    "name": path.stem,
+                    "filename": path.name,
+                    "size": format_file_size(stats.st_size),
+                    "modified": datetime.fromtimestamp(stats.st_mtime).isoformat(),
+                })
+            except OSError:
+                continue
+
+        return JSONResponse({"datasets": datasets})
+
+    except Exception as e:
+        logger.error(f"Error listing test datasets: {e}")
+        return JSONResponse({"datasets": [], "error": str(e)}, status_code=500)
 
 
 # ============================================================================
